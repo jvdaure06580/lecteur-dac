@@ -83,6 +83,7 @@ details{margin-top:8px}summary{cursor:pointer;font-weight:600;min-height:44px;di
 table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .issue.pon .ponf{display:grid;gap:6px;margin-top:8px}.issue.pon .ponf input[type=text]{padding:6px 8px;border:1px solid var(--line,#ccc);border-radius:6px;font:inherit;min-width:260px}.issue.pon label{font-size:14px}
+select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line,#ccc);border-radius:6px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -138,7 +139,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 30/11/2026 14:30</p>
+  <p class="msg" id="version">Version du 30/11/2026 15:00</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -1485,7 +1486,10 @@ function render() {
         else if (l.status === 'absent') st = '<span class="tag t-bad">pas prévu</span>';
         else if (l.status === 'ignore') st = '<span class="tag t-same">0 kg, non prévu : ignoré</span>';
         else st = '<span class="tag t-diff">à choisir</span>';
-        return '<tr><td>' + esc(l.l.flux) + '</td><td>' + esc(l.l.contenant) + '</td><td class="n">' + fr(l.l.qte) + '</td><td class="n">' + (l.l.poidsKg == null ? '?' : fr(l.l.poidsKg) + ' kg') + '</td><td>' + where + '</td><td>' + st + '</td></tr>';
+        const papier = /PAPIER/.test(C.N(l.l.fluxDac || l.l.flux));
+        const conf = /CONFIDENTI/.test(C.N(l.l.flux));
+        const fluxCell = papier ? '<select class="pap" data-pap="' + S.dacs.indexOf(d) + '|' + d.lignes.indexOf(l.l) + '"><option value="n"' + (conf ? '' : ' selected') + '>PAPIERS</option><option value="c"' + (conf ? ' selected' : '') + '>PAPIERS CONFIDENTIELS</option></select>' + (l.l.fluxDac && C.N(l.l.fluxDac) !== C.N(l.l.flux) ? '<br><span class="src">sur le DAC : ' + esc(l.l.fluxDac) + '</span>' : '') : esc(l.l.flux);
+        return '<tr><td>' + fluxCell + '</td><td>' + esc(l.l.contenant) + '</td><td class="n">' + fr(l.l.qte) + '</td><td class="n">' + (l.l.poidsKg == null ? '?' : fr(l.l.poidsKg) + ' kg') + '</td><td>' + where + '</td><td>' + st + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }).join('');
   const regHtml = [];
@@ -1562,6 +1566,13 @@ $('issues').addEventListener('click', async e => {
     renderFiles(); $('loadMsg').textContent = ''; $('loadMsg').classList.remove('err');
     await run();
   } catch (err) { $('loadMsg').textContent = 'Création du registre impossible : ' + ((err && err.message) || err); $('loadMsg').classList.add('err'); bc.disabled = false; }
+});
+$('dacs').addEventListener('change', e => {
+  const sel = e.target.closest('select[data-pap]'); if (!sel) return;
+  const [i, j] = sel.dataset.pap.split('|').map(Number); const l = S.dacs[i] && S.dacs[i].lignes[j]; if (!l) return;
+  if (!l.fluxDac) l.fluxDac = l.flux;
+  l.flux = sel.value === 'c' ? 'PAPIERS CONFIDENTIELS' : 'PAPIERS';
+  run();
 });
 $('outBtns').addEventListener('click', async e => {
   const rb = e.target.closest('[data-reg]');
