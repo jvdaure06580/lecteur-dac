@@ -138,7 +138,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 27/11/2026 15:30</p>
+  <p class="msg" id="version">Version du 30/11/2026 14:30</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -751,6 +751,11 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
     return v;
   }
   const fmtKg = v => v == null ? '?' : (Math.round(v * 10) / 10).toLocaleString('fr-FR') + ' kg';
+  // ligne de collecte réellement remplie : un type ET (date, N° de bon ou poids). Une ligne avec seulement « DIB » pré-rempli reste libre.
+  function regRempli(reg, r) {
+    const v = k => k && r[k] != null && String(r[k]).trim() !== '';
+    return v(reg.map.type) && (v(reg.map.date) || v(reg.map.bon) || v(reg.map.poids));
+  }
   function motCont(s) { return (N(s).split(/[^A-Z0-9]+/).filter(Boolean)[0] || '').replace(/S$/, ''); }
   function volOf(s) { const m = N(s).match(/(\d+(?:[.,]\d+)?)\s*(M3|L(?:ITRES?|TS?)?)(?![A-Z])/); return m ? m[1].replace(',', '.') + (m[2] === 'M3' ? 'M3' : 'L') : ''; }
   function NC(s) { return N(s).replace(/[^A-Z0-9]/g, ''); }
@@ -1065,7 +1070,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
         const batiment = / \/ /.test(String(a.dac.client)) ? String(a.dac.client).split(' / ').pop().trim() : '';
         // site collecté : nom du DAC quand il n'est pas celui du registre (client à plusieurs sites, ex. MONTJOYE CAGNES SUR MER AED)
         const rs = String(a.dac.client).trim(), autreSite = reg.client && NC(rs) !== NC(reg.client) ? rs : '';
-        const site = batiment || (reg.groupe ? autreSite || a.site : '') || (reg.targets.length > 1 ? a.site : '') || (corr.siteRegistre !== false && autreSite && similar(NC(rs), NC(reg.client)) < 0.85 ? autreSite : '');
+        const site = batiment || (reg.groupe ? autreSite || a.site : '') || (reg.targets.length > 1 ? a.site : '');
         const bonTxt = isMU ? rs + '\n' + 'N°' + a.dac.bon : site ? site + '\n' + 'N°' + a.dac.bon : 'N°' + a.dac.bon;
         // même texte que la liste déroulante du registre, s'il y en a une
         const dl = reg.lists.deroulante || [];
@@ -1093,7 +1098,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
     while ((m = rowRe.exec(xml))) rowsXml.set(+m[1], m[0]);
     const tEnd = reg.table ? reg.table.end : Math.max(...reg.rows.map(r => r.r));
     const hasFormula = r => /<f>/.test(rowsXml.get(r) || '') && /<c r="D\d+"[^>]*>\s*<f>/.test(rowsXml.get(r) || '') || false;
-    const filled = new Set(reg.rows.filter(r => r.r <= tEnd && r[reg.map.type] != null && String(r[reg.map.type]).trim() !== '').map(r => r.r));
+    const filled = new Set(reg.rows.filter(r => r.r <= tEnd && regRempli(reg, r)).map(r => r.r));
     const lastFilled = Math.max(reg.head, ...filled);
     // emplacements libres préparés (après la dernière ligne remplie)
     const slots = [];
@@ -1204,7 +1209,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
     let xml = await sheetXml(wb, reg.sheet);
     const rowRe = /<row r="(\d+)"([^>]*?)(\/>|>([\s\S]*?)<\/row>)/g;
     const tEnd = reg.table ? reg.table.end : Math.max(...reg.rows.map(r => r.r));
-    const filled = reg.rows.filter(r => r.r <= tEnd && r[reg.map.type] != null && String(r[reg.map.type]).trim() !== '').map(r => r.r);
+    const filled = reg.rows.filter(r => r.r <= tEnd && regRempli(reg, r)).map(r => r.r);
     const first = reg.head + 1, last = filled.length ? Math.max(...filled) : first;
     // 1re ligne du tableau vidée (formules et mise en page gardées)
     const vider = [reg.map.type, reg.map.date, reg.map.bon, reg.map.exu, reg.map.poids].filter(Boolean);
