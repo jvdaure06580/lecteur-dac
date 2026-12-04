@@ -139,7 +139,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 30/11/2026 15:00</p>
+  <p class="msg" id="version">Version du 04/12/2026 15:45</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -1767,6 +1767,8 @@ async function cheminDac(base, dac, noms) {
 async function ecrire(dir, name, data) { const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close(); }
 async function existe(dir, name) { try { await dir.getFileHandle(name); return true; } catch (e) { return false; } }
 $('btnRanger').addEventListener('click', async () => {
+  $('rangeMsg').textContent = 'Rangement en cours…';
+  try {
   const b = $('btnRanger'); b.disabled = true; let ok = 0, ko = 0, kc = 0;
   let copie = $('optCopie').checked && FS.copie;
   if (copie) { try { if ((await FS.copie.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await FS.copie.requestPermission({ mode: 'readwrite' })) !== 'granted') copie = false; } catch (e) { copie = false; } }
@@ -1799,6 +1801,7 @@ $('btnRanger').addEventListener('click', async () => {
   T.telech++; T.send();
   $('rangeMsg').textContent = 'Terminé : ' + ok + ' fichier(s) rangé(s)' + (copie ? (kc ? ', ' + kc + ' copie(s) impossible(s)' : ', copie faite dans ' + FS.copie.name) : '') + (ko ? ', ' + ko + ' erreur(s) (voir la liste)' : '') + '.';
   b.disabled = false;
+  } catch (e) { $('rangeMsg').textContent = 'Rangement interrompu : ' + ((e && (e.name + ' — ' + e.message)) || e) + '. Envoie une capture de ce message.'; $('btnRanger').disabled = false; }
 });
 
 /* ---- suivi du temps passé (voir la note de service) ---- */
