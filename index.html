@@ -139,7 +139,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 08/12/2026 10:30</p>
+  <p class="msg" id="version">Version du 08/12/2026 14:45</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -551,11 +551,6 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
       if (!Y) { P.issues.push({ kind: 'fichier', dac, msg: 'Pas d\'onglet ' + year + ' dans ' + rep.fileName }); continue; }
       // client
       let target = type === 'sncf' ? corr.sncfSites[N(dac.client)] : (corr.clients[siteKey(dac)] || corr.clients[N(dac.client)]);
-      if (!target && type === 'clients') { // déjà venu comme client ponctuel : « CLIENT PONCTUEL » + nom dans AUTRES INFORMATIONS
-        const nc = NC(dac.client);
-        const hit = nc.length >= 3 && Y.rows.find(r => NC(r.client) === 'CLIENTPONCTUEL' && r.info && NC(String(r.info).split('/')[0]) === nc);
-        if (hit) target = '§P§' + String(dac.client).trim();
-      }
       if (target && String(target).startsWith('§P§')) { target = String(target).slice(3).trim(); if (!P.ponctuels.has(target)) P.ponctuels.set(target, dac); }
       if (!target && type === 'clients') { const hit = Y.rows.find(r => NC(r.client) === NC(dac.client)); if (hit) target = hit.client; }
       if (!target && type === 'clients') { // même nom sans espaces ni ponctuation (COOPER VISION = COOPERVISION)
@@ -570,6 +565,11 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
         const cands = [...new Set(uniq.map(w => opts.find(o => has(o, w))))];
         if (cands.length === 1) target = cands[0]; }
       if (!target && type === 'clients' && /^UTILE\b/.test(N(dac.client))) { const mu = Y.rows.find(r => N(r.client) === 'MARCHE U'); if (mu) target = mu.client; }
+      if (!target && type === 'clients') { // en dernier recours seulement : déjà venu comme client ponctuel : « CLIENT PONCTUEL » + nom dans AUTRES INFORMATIONS
+        const nc = NC(dac.client);
+        const hit = nc.length >= 3 && Y.rows.find(r => NC(r.client) === 'CLIENTPONCTUEL' && r.info && NC(String(r.info).split('/')[0]) === nc);
+        if (hit) { target = String(dac.client).trim(); if (!P.ponctuels.has(target)) P.ponctuels.set(target, dac); }
+      }
       if (!target) { const opts0 = optionsClients(rep, Y), w0 = N(dac.client).split(' ')[0] || '';
         const c0 = NC(dac.client);
         const proches = opts0.filter(o => (w0.length >= 3 && N(o).startsWith(w0)) || similar(NC(o), c0) >= 0.8).sort((a, b) => similar(NC(b), c0) - similar(NC(a), c0));
