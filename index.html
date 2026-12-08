@@ -84,10 +84,12 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .issue.pon .ponf{display:grid;gap:6px;margin-top:8px}.issue.pon .ponf input[type=text]{padding:6px 8px;border:1px solid var(--line,#ccc);border-radius:6px;font:inherit;min-width:260px}.issue.pon label{font-size:14px}
 select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line,#ccc);border-radius:6px}
+#majBanner.maj:not(.hide){display:flex}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
+  <div id="majBanner" class="hide maj" style="position:fixed;left:0;right:0;top:0;z-index:50;background:#b42318;color:#fff;padding:10px 16px;font-weight:600;gap:12px;align-items:center;justify-content:center">Une nouvelle version de l'outil est disponible. <button type="button" id="btnMaj" style="background:#fff;color:#b42318;border:0;border-radius:6px;padding:6px 12px;font-weight:700;cursor:pointer">Recharger maintenant</button></div>
 <div class="wrap">
   <h1>Lecteur de DAC</h1>
   <p class="lead">Tout se passe dans ton navigateur : les fichiers ne sont envoyés nulle part. Dépose les DAC de la période avec le reporting clients, le reporting Marché SNCF et les registres des clients concernés. L'outil remplit le poids, le N° de bon et la quantité sur les lignes prévues du reporting, et ajoute les collectes aux registres déposés.</p>
@@ -139,7 +141,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 08/12/2026 14:45</p>
+  <p class="msg" id="version">Version du 08/12/2026 15:00</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -1823,6 +1825,26 @@ $('btnRanger').addEventListener('click', async () => {
   b.disabled = false;
   } catch (e) { $('rangeMsg').textContent = 'Rangement interrompu : ' + ((e && (e.name + ' — ' + e.message)) || e) + '. Envoie une capture de ce message.'; $('btnRanger').disabled = false; }
 });
+
+/* ---- mise à jour automatique : la page vérifie s'il existe une nouvelle version sur GitHub ---- */
+(function () {
+  const actuelle = ($('version').textContent || '').trim();
+  async function verifier() {
+    try {
+      const r = await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return;
+      const m = /Version du [^<]+/.exec(await r.text());
+      if (!m || m[0].trim() === actuelle) return;
+      // rien en cours : on recharge tout de suite ; sinon on prévient pour ne pas perdre le travail
+      if (!S.files.length) location.reload();
+      else $('majBanner').classList.remove('hide');
+    } catch (e) {}
+  }
+  $('btnMaj').addEventListener('click', () => location.reload());
+  setInterval(verifier, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') verifier(); });
+  setTimeout(verifier, 20000);
+})();
 
 /* ---- suivi du temps passé (voir la note de service) ---- */
 const SUIVI_URL = 'https://script.google.com/macros/s/AKfycbzUfms-G3ATqbmXcI28-dP5Ob9KsHXVseOAFmym0Yzg7EIb330jIpqxrufLDRT6MXLI/exec';
