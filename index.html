@@ -139,7 +139,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 04/12/2026 15:45</p>
+  <p class="msg" id="version">Version du 08/12/2026 10:30</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -551,6 +551,11 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
       if (!Y) { P.issues.push({ kind: 'fichier', dac, msg: 'Pas d\'onglet ' + year + ' dans ' + rep.fileName }); continue; }
       // client
       let target = type === 'sncf' ? corr.sncfSites[N(dac.client)] : (corr.clients[siteKey(dac)] || corr.clients[N(dac.client)]);
+      if (!target && type === 'clients') { // déjà venu comme client ponctuel : « CLIENT PONCTUEL » + nom dans AUTRES INFORMATIONS
+        const nc = NC(dac.client);
+        const hit = nc.length >= 3 && Y.rows.find(r => NC(r.client) === 'CLIENTPONCTUEL' && r.info && NC(String(r.info).split('/')[0]) === nc);
+        if (hit) target = '§P§' + String(dac.client).trim();
+      }
       if (target && String(target).startsWith('§P§')) { target = String(target).slice(3).trim(); if (!P.ponctuels.has(target)) P.ponctuels.set(target, dac); }
       if (!target && type === 'clients') { const hit = Y.rows.find(r => NC(r.client) === NC(dac.client)); if (hit) target = hit.client; }
       if (!target && type === 'clients') { // même nom sans espaces ni ponctuation (COOPER VISION = COOPERVISION)
@@ -704,7 +709,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
         }
       }
       // nouvelle ligne venant d'un DAC déjà compté ce jour-là (ancienne version de l'outil) : seulement avec « Remplacer »
-      if (r.virtual && !opts.ecraser && rec && a.sources.every(s => rec.has(s.dac.bon)) && Y.rows.some(x => !x.virtual && x.date === r.date && NC(x.client) === NC(r.client) && x.poids !== '' && x.poids != null)) { /* si les lignes du client ont été effacées du reporting, on les réécrit */ a.etat = 'dejaCompte'; P.infos.push((r.client || '') + ' le ' + isoToFr(r.date) + ' · ' + r.dechet + ' ' + (r.cont || '') + ' : DAC déjà compté dans le reporting, ligne non ajoutée (coche « Remplacer les valeurs déjà saisies » pour corriger)'); }
+      if (r.virtual && !opts.ecraser && rec && a.sources.every(s => rec.has(s.dac.bon)) && Y.rows.some(x => !x.virtual && x.date === r.date && NC(x.client) === NC(r.client) && (r.client !== 'CLIENT PONCTUEL' || NC(String(x.info || '').split('/')[0]) === NC(r.info)) && x.poids !== '' && x.poids != null)) { /* si les lignes du client ont été effacées du reporting, on les réécrit */ a.etat = 'dejaCompte'; P.infos.push((r.client || '') + ' le ' + isoToFr(r.date) + ' · ' + r.dechet + ' ' + (r.cont || '') + ' : DAC déjà compté dans le reporting, ligne non ajoutée (coche « Remplacer les valeurs déjà saisies » pour corriger)'); }
       a.write = a.etat === 'nouveau' || a.etat === 'ajout' || a.etat === 'cumul' || (a.etat === 'different' && opts.ecraser);
       if (a.bons.length > 1 && !a.groupBon) P.infos.push((r.client || '') + ' ligne ' + r.r + ' : ' + a.bons.length + ' bons cumulés (' + a.bons.join(', ') + ')');
       a.cols = { poids: Y.map.poids, bon: Y.map.bon, qte: Y.map.qte };
@@ -747,7 +752,8 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
     if (P.virtuels.has(vkey)) return P.virtuels.get(vkey);
     const prenom = String(dac.agent || '').split(/\s+/)[0] || '';
     const agent = prenom ? prenom.charAt(0).toUpperCase() + prenom.slice(1).toLowerCase() : '';
-    const v = { virtual: true, vkey, r: null, type, year, date: dac.date, client: target, dechet: dechC, detail: detC, cont, agent, poids: null, bon: null, qte: null, info: '', ordre: P.virtuels.size };
+    const ponct = type === 'clients' && P.ponctuels.has(target);
+    const v = { virtual: true, vkey, r: null, type, year, date: dac.date, client: ponct ? 'CLIENT PONCTUEL' : target, dechet: dechC, detail: detC, cont, agent, poids: null, bon: null, qte: null, info: ponct ? target : '', ordre: P.virtuels.size };
     P.virtuels.set(vkey, v);
     return v;
   }
@@ -797,7 +803,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
       const e = {};
       e[map.date] = isoToSerial(v.date); e[map.client] = v.client; e[map.dechet] = v.dechet; e[map.cont] = v.cont || null;
       e[map.poids] = a.vals.poids; e[map.bon] = a.vals.bon; e[map.qte] = a.vals.qte;
-      if (type === 'clients') { if (map.detail) e[map.detail] = v.detail || null; if (map.agent && v.agent) e[map.agent] = v.agent; if (a.vals.info && map.info) e[map.info] = a.vals.info; }
+      if (type === 'clients') { if (map.detail) e[map.detail] = v.detail || null; if (map.agent && v.agent) e[map.agent] = v.agent; if (a.vals.info && map.info) e[map.info] = a.vals.info; else if (v.info && map.info) e[map.info] = v.info; }
       if (type === 'sncf' && map.op) e[map.op] = 'Collecte';
       edits.set(rn, e);
       a.row.r = rn;
@@ -1626,7 +1632,9 @@ async function indexer(root) {
   }
   for await (const [name, h] of root.entries()) if (h.kind === 'directory') clients.push({ name, h });
   for (const c of clients) await walk(c.h, [c.name], c, 1);
-  return { regs, clients };
+  const pc = clients.find(c => /PONCTUEL/.test(C.N(c.name)));
+  const ponct = pc ? (await sousDossiers(pc.h)).map(d => ({ name: d.name, h: d.h })) : [];
+  return { regs, clients, pc, ponct };
 }
 $('btnDossier').addEventListener('click', async () => {
   try {
@@ -1655,6 +1663,14 @@ function dossierClient(noms) {
   }
   return null;
 }
+function dossierPonctuel(nom) {
+  const idx = FS.index; if (!idx || !idx.pc) return null;
+  const n = C.N(nom).replace(/[^A-Z0-9]/g, '');
+  const d = idx.ponct.find(x => C.N(x.name).replace(/[^A-Z0-9]/g, '') === n) || (n.length >= 4 && idx.ponct.find(x => { const m = C.N(x.name).replace(/[^A-Z0-9]/g, ''); return m.length >= 4 && (m.startsWith(n) || n.startsWith(m)); }));
+  const sub = d ? d.name : String(nom).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  return { name: idx.pc.name + '\\' + sub, h: d ? d.h : null, parent: idx.pc.h, sub, ponctuel: true, nouveau: !d };
+}
+async function ouvrirClient(c) { if (!c.h) { c.h = await c.parent.getDirectoryHandle(c.sub, { create: true }); c.nouveau = false; if (FS.index) FS.index.ponct.push({ name: c.sub, h: c.h }); } return c; }
 function regDuServeur(reg) {
   const hits = FS.index.regs.filter(x => x.name === reg.fileName);
   return hits.find(x => x.chemin.includes(String(new Date().getFullYear()))) || hits[0] || null;
@@ -1666,16 +1682,19 @@ function renderRange() {
     const b = S.R && S.R.parReg.get(reg); if (!b || !b.lignes.length) continue;
     const s = regDuServeur(reg);
     if (s) plan.push({ kind: 'reg', reg, dir: s.dir, rel: s.chemin.split('\\').slice(0, -1), client: s.client, label: 'Registre ' + reg.client, dest: s.chemin, note: 'remplacé (+' + b.lignes.length + ' ligne' + (b.lignes.length > 1 ? 's' : '') + ')' });
+    else if (S.plan.ponctuels && (reg.targets || []).some(t => S.plan.ponctuels.has(t))) { const c = dossierPonctuel(reg.targets.find(t => S.plan.ponctuels.has(t))); plan.push({ kind: 'reg', reg, client: c, sous: '', label: 'Registre ' + reg.client, dest: (c ? c.name : '?') + '\\' + reg.fileName, note: c && c.nouveau ? 'nouveau dossier client ponctuel' : 'nouveau fichier' }); }
     else { const c = dossierClient([...(reg.targets || []), reg.client]); plan.push({ kind: 'reg', reg, client: c, sous: 'REGISTRE DECHETS', nouveauClient: c ? '' : (reg.targets && reg.targets[0]) || reg.client, label: 'Registre ' + reg.client, dest: (c ? c.name : (reg.targets && reg.targets[0]) || reg.client) + '\\REGISTRE DECHETS\\' + reg.fileName, note: c ? 'nouveau fichier' : 'nouveau dossier client' }); }
   }
   for (const dac of S.dacs) {
     if (!dac.src) continue;
     const l = P.lignes.find(x => x.dac === dac && x.target); const target = l ? l.target : '';
     let c = null;
-    if (target) { const reg = S.registres.find(r => (r.targets || []).some(t => C.N(t) === C.N(target))); const s = reg && regDuServeur(reg); if (s) c = s.client; else { const p = plan.find(x => x.kind === 'reg' && x.reg === reg); if (p && p.client) c = p.client; } }
+    if (target && S.plan.ponctuels && S.plan.ponctuels.has(target)) c = dossierPonctuel(target);
+    if (!c && target) { const reg = S.registres.find(r => (r.targets || []).some(t => C.N(t) === C.N(target))); const s = reg && regDuServeur(reg); if (s) c = s.client; else { const p = plan.find(x => x.kind === 'reg' && x.reg === reg); if (p && p.client) c = p.client; } }
+    if (!c && target && S.plan.ponctuels && S.plan.ponctuels.has(target)) c = dossierPonctuel(target); // clients ponctuels : ENTREPRISES\\CLIENTS PONCTUELS\\<nom>
     if (!c && l && l.type === 'sncf') c = dossierClient(['SNCF']); // marché SNCF : tous les DAC dans le dossier SNCF
     if (!c) c = dossierClient([target, dac.client].filter(Boolean));
-    plan.push({ kind: 'dac', dac, target: target || dac.client, client: c, label: 'DAC N°' + dac.bon, dest: c ? c.name + '\\' + (sousDac(c) || 'DAC') + ' (puis année, mois et site si ces dossiers existent)' : '', note: '' });
+    plan.push({ kind: 'dac', dac, target: target || dac.client, client: c, label: 'DAC N°' + dac.bon, dest: c ? c.name + (c.ponctuel && !sousDac(c) ? '' : '\\' + (sousDac(c) || 'DAC')) + ' (puis année, mois et site si ces dossiers existent)' : '', note: '' });
   }
   FS.plan = plan;
   const opts = '<option value="">Choisir le dossier du client…</option>' + FS.index.clients.map(c => c.name).sort((a, b) => a.localeCompare(b)).map(n => '<option>' + esc(n) + '</option>').join('');
@@ -1709,7 +1728,7 @@ async function trouverFichier(h, name, depth) {
   return null;
 }
 async function copier(parts, name, data, chercher) {
-  parts = parts.filter(Boolean);
+  parts = parts.filter(Boolean).flatMap(x => String(x).split('\\')).filter(Boolean);
   let h = FS.copieRacine || FS.copie;
   if (chercher && parts.length) { // registre : on remplace celui du dossier de contrôle, où qu'il soit rangé chez le client
     const client = await sousDossierCopie(h, parts[0]);
@@ -1731,9 +1750,10 @@ async function racineCopie(h) {
 }
 $('rangeList').addEventListener('change', e => { const s = e.target.closest('select[data-dos]'); if (!s || !s.value) return; const p = FS.plan[+s.dataset.dos]; setCorr('dossiers', C.N(p.target), s.value); renderRange(); });
 async function dossierDac(c) {
+  await ouvrirClient(c);
   const dirs = []; for await (const [name, h] of c.h.entries()) if (h.kind === 'directory') dirs.push({ name, h });
   const d = dirs.find(x => C.N(x.name) === 'DAC') || dirs.find(x => /\bDACS?\b/.test(C.N(x.name)));
-  if (d) return d; return { name: 'DAC', h: await c.h.getDirectoryHandle('DAC', { create: true }) };
+  if (d) return d; if (c.ponctuel) return { name: '', h: c.h }; return { name: 'DAC', h: await c.h.getDirectoryHandle('DAC', { create: true }) };
 }
 const MOIS_FR = ['JANVIER', 'FÉVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE'];
 async function sousDossiers(h) { const out = []; for await (const [name, x] of h.entries()) if (x.kind === 'directory') out.push({ name, h: x }); return out; }
@@ -1781,8 +1801,8 @@ $('btnRanger').addEventListener('click', async () => {
     try {
       if (p.kind === 'dac') {
         const d = await cheminDac(await dossierDac(p.client), p.dac, [p.target, p.dac.client].filter(Boolean));
-        if (await existe(d.h, p.dac.file)) { cell.textContent = 'déjà rangé dans ' + d.chemin; ok++; await faireCopie(cell, [p.client.name].concat(d.chemin.split('\\')), p.dac.file, p.dac.src); continue; }
-        await ecrire(d.h, p.dac.file, p.dac.src); cell.textContent = '✓ rangé dans ' + d.chemin; ok++;
+        if (await existe(d.h, p.dac.file)) { cell.textContent = 'déjà rangé dans ' + [p.client.name, d.chemin].filter(Boolean).join('\\'); ok++; await faireCopie(cell, [p.client.name].concat(d.chemin.split('\\')), p.dac.file, p.dac.src); continue; }
+        await ecrire(d.h, p.dac.file, p.dac.src); cell.textContent = '✓ rangé dans ' + [p.client.name, d.chemin].filter(Boolean).join('\\'); ok++;
         await faireCopie(cell, [p.client.name].concat(d.chemin.split('\\')), p.dac.file, p.dac.src);
       } else {
         const bk = S.R.parReg.get(p.reg); const out = await C.buildRegistre(JSZip, p.reg, bk.lignes);
@@ -1792,7 +1812,7 @@ $('btnRanger').addEventListener('click', async () => {
           if (cur && cur.lastModified > p.reg.mtime + 2000) { cell.textContent = '✗ registre modifié sur le serveur depuis ton dépôt (par une collègue ?) : redépose la version du serveur et recommence'; cell.classList.add('err'); ko++; continue; }
         }
         let rel = p.rel;
-        if (!dir) { let c = p.client; if (!c) { const h = await FS.root.getDirectoryHandle(p.nouveauClient.replace(/[\\/:*?"<>|]+/g, ' ').trim(), { create: true }); c = { name: h.name, h }; FS.index.clients.push(c); } dir = await c.h.getDirectoryHandle(p.sous, { create: true }); rel = [c.name, p.sous]; }
+        if (!dir) { let c = p.client; if (!c) { const h = await FS.root.getDirectoryHandle(p.nouveauClient.replace(/[\\/:*?"<>|]+/g, ' ').trim(), { create: true }); c = { name: h.name, h }; FS.index.clients.push(c); } if (c.ponctuel) await ouvrirClient(c); dir = p.sous ? await c.h.getDirectoryHandle(p.sous, { create: true }) : c.h; rel = [c.name, p.sous]; }
         await ecrire(dir, p.reg.fileName, out.data); cell.textContent = '✓ enregistré (' + out.lignes + ' ligne' + (out.lignes > 1 ? 's' : '') + ' ajoutée' + (out.lignes > 1 ? 's' : '') + ')'; ok++;
         await faireCopie(cell, rel || [], p.reg.fileName, out.data, true);
       }
