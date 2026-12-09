@@ -103,6 +103,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
   </div>
   <section class="step">
     <h2>1. Fichiers</h2>
+    <p class="msg" id="srvBar"><button type="button" class="small" id="btnServeur">Autoriser l'accès au serveur</button> <span id="srvMsg">Avec l'accès au serveur (dossier REPORTING COLLECTE), il suffit de déposer les DAC : le reporting et les registres sont chargés tout seuls.</span></p>
     <label class="drop" id="drop" for="pick">
       <svg viewBox="0 0 72 72" aria-hidden="true"><rect x="14" y="8" width="40" height="52" rx="4" fill="none" stroke="currentColor" stroke-width="3" opacity=".35"/><rect x="20" y="14" width="40" height="52" rx="4" fill="var(--bg)" stroke="var(--teal)" stroke-width="3"/><path d="M28 28h24M28 36h24M28 44h16" stroke="var(--teal)" stroke-width="3" stroke-linecap="round"/><circle cx="54" cy="54" r="12" fill="var(--teal)"/><path d="M54 48v12M48 54h12" stroke="var(--bg)" stroke-width="3" stroke-linecap="round"/></svg>
       <div><b>Glisse ici les DAC (PDF), les reportings et les registres Excel</b><span>ou clique pour les choisir. Tu peux en ajouter en plusieurs fois.</span></div>
@@ -132,16 +133,16 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
   </section>
 
   <section class="step hide" id="stepRange">
-    <h2>4. Ranger sur le serveur</h2>
-    <p class="msg">Range chaque DAC dans le dossier DAC du client et enregistre les registres mis à jour à leur place, dans le dossier ENTREPRISES du serveur. Fonctionne avec Chrome ou Edge.</p>
-    <div class="out"><button type="button" id="btnDossier">Choisir le dossier ENTREPRISES</button><button type="button" id="btnRanger" disabled>Ranger les DAC et enregistrer les registres</button></div>
+    <h2>4. Enregistrer sur le serveur</h2>
+    <p class="msg">Enregistre le reporting et les registres à leur place sur le serveur, range les DAC dans les dossiers des clients et fait la copie de contrôle. Rien n'est écrit dans un fichier ouvert dans Excel. Fonctionne avec Chrome ou Edge.</p>
+    <div class="out"><button type="button" id="btnDossier">Choisir le dossier ENTREPRISES</button><button type="button" id="btnRanger" disabled>Enregistrer et ranger</button></div>
     <p class="msg"><label><input type="checkbox" id="optCopie"> Faire aussi une copie dans le dossier de contrôle</label> <button type="button" class="ghost small" id="btnCopie">Choisir le dossier de contrôle</button> <span id="copieNom"></span></p>
     <p class="msg"><a href="#" id="lnkChanger" class="hide">changer de dossier</a></p>
     <p class="msg" id="rangeMsg"></p>
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 08/12/2026 15:00</p>
+  <p class="msg" id="version">Version du 09/12/2026 10:30</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -1408,6 +1409,7 @@ $('files').addEventListener('click', e => {
   const b = e.target.closest('[data-rm]'); if (!b) return;
   const f = S.files[+b.dataset.rm]; if (!f) return;
   S.files.splice(+b.dataset.rm, 1);
+  if (f.serveur) (FS.refuses = FS.refuses || new Set()).add(f.name); // retiré à la main : on ne le recharge pas
   if (f.dac) S.dacs = S.dacs.filter(d => d !== f.dac);
   if (f.rep && S.reports[f.rep.type] === f.rep) S.reports[f.rep.type] = null;
   if (f.reg) S.registres = S.registres.filter(r => r !== f.reg);
@@ -1418,19 +1420,85 @@ const drop = $('drop');
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
 drop.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 $('pick').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
-$('btnClear').addEventListener('click', () => { S.bons = {}; S.registres = []; S.dacs = []; S.files = []; S.reports = { clients: null, sncf: null }; S.plan = null; renderFiles(); $('stepCheck').classList.add('hide'); $('stepOut').classList.add('hide'); $('stepRange').classList.add('hide'); $('loadMsg').textContent = ''; });
+$('btnClear').addEventListener('click', () => { FS.refuses = new Set(); S.bons = {}; S.registres = []; S.dacs = []; S.files = []; S.reports = { clients: null, sncf: null }; S.plan = null; renderFiles(); $('stepCheck').classList.add('hide'); $('stepOut').classList.add('hide'); $('stepRange').classList.add('hide'); $('loadMsg').textContent = ''; });
 $('optEcraser').addEventListener('change', () => run());
 $('optZeros').addEventListener('change', () => run());
 $('optRegOui').addEventListener('change', () => { if (S.plan) render(); });
 
+/* ---- chargement automatique du reporting et des registres depuis le serveur ---- */
+async function verrou(dir, name) { // fichier ouvert dans Excel : présence de « ~$nom »
+  for (const n of ['~$' + name, '~$' + name.slice(2)]) { try { await dir.getFileHandle(n); return true; } catch (e) {} }
+  return false;
+}
+async function chargerServeur(item, auto) {
+  try { return await chargerServeur1(item, auto); }
+  catch (e) { (FS.refuses = FS.refuses || new Set()).add(item.name); S.files.push({ name: item.name, kind: 'Fichier du serveur illisible', state: (e && e.message) || String(e), bad: true, serveur: true }); renderFiles(); return null; }
+}
+async function chargerServeur1(item, auto) {
+  const file = await item.h.getFile(), buf = await file.arrayBuffer();
+  const entry = { name: item.name, kind: '…', state: 'chargé depuis le serveur', ok: true, serveur: true };
+  const rep = await C.analyseReport(JSZip, buf, item.name);
+  const src = { dir: item.dir, name: item.name, mtime: file.lastModified };
+  if (rep.type) {
+    rep.src = src; S.reports[rep.type] = rep; entry.rep = rep; entry.kind = (rep.type === 'sncf' ? 'Reporting Marché SNCF' : 'Reporting clients') + ' · serveur';
+    if (await verrou(item.dir, item.name)) { entry.state = '⚠ ouvert dans Excel : à fermer avant d\'enregistrer'; entry.bad = true; entry.ok = false; }
+  } else {
+    const reg = await C.analyseRegistre(JSZip, buf, item.name); if (!reg) return null;
+    reg.src = src; reg.mtime = file.lastModified; reg.auto = auto; S.registres.push(reg); entry.reg = reg; entry.kind = 'Registre · serveur';
+    entry.state = (reg.client || '?') + (await verrou(item.dir, item.name) ? ' · ⚠ ouvert dans Excel' : '');
+  }
+  S.files.push(entry); renderFiles();
+  return entry;
+}
+async function autoCharger() {
+  if (!FS.index || FS.chargement || !S.dacs.length) return false;
+  FS.chargement = true; let nouveau = false;
+  try {
+    const ans = [...new Set(S.dacs.map(d => (d.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+    if (!S.reports.clients && FS.top) {
+      const fichiers = []; for await (const [n, x] of FS.top.entries()) if (x.kind === 'file') fichiers.push({ name: n, h: x, dir: FS.top });
+      for (const an of ans) { const f = fichiers.find(x => C.N(x.name.replace(/\.xlsx$/i, '')) === 'REPORTING CLIENTS ' + an && !(FS.refuses && FS.refuses.has(x.name))); if (f) { $('srvMsg').textContent = 'Chargement de ' + f.name + '…'; await chargerServeur(f); nouveau = true; break; } }
+    }
+    if (!S.reports.sncf) {
+      const sn = FS.index.clients.find(c => C.N(c.name) === 'SNCF');
+      if (sn) { let best = null; for await (const [n, x] of sn.h.entries()) if (x.kind === 'file' && /^\d{8}-reporting.*\.xlsx$/i.test(n) && !n.startsWith('~$') && !(FS.refuses && FS.refuses.has(n)) && (!best || n.slice(0, 8) > best.name.slice(0, 8))) best = { name: n, h: x, dir: sn.h };
+        if (best) { $('srvMsg').textContent = 'Chargement de ' + best.name + '…'; await chargerServeur(best); nouveau = true; } }
+    }
+    // registres des clients des DAC (année des DAC), trouvés dans leur dossier
+    if (S.reports.clients || S.reports.sncf) {
+      const P = await C.plan(S.dacs, S.reports, S.corr, { bons: S.bons });
+      const targets = [...new Set(P.lignes.filter(l => l.type === 'clients' && l.target).map(l => l.target))];
+      for (const t of targets) {
+        const d = S.dacs.find(x => P.lignes.some(l => l.dac === x && l.target === t));
+        const c = P.ponctuels && P.ponctuels.has(t) ? dossierPonctuel(t) : dossierClient([t, d && d.client].filter(Boolean));
+        if (!c || !c.h) continue;
+        const cands = FS.index.regs.filter(x => (c.ponctuel ? x.chemin.startsWith(c.name + '\\') : x.client === c) && ans.some(an => x.name.includes(an)));
+        for (const x of cands) {
+          if (S.registres.some(r => r.fileName === x.name) || S.files.some(f => f.name === x.name) || (FS.refuses && FS.refuses.has(x.name))) continue;
+          const fh = await x.dir.getFileHandle(x.name);
+          $('srvMsg').textContent = 'Chargement du registre ' + x.name + '…';
+          await chargerServeur({ name: x.name, h: fh, dir: x.dir }, true); nouveau = true;
+        }
+      }
+    }
+    $('srvMsg').textContent = 'Accès au serveur OK.' + (S.reports.clients && S.reports.clients.src ? ' Reporting chargé : ' + S.reports.clients.src.name + '.' : '') + (S.files.some(f => f.serveur && f.reg) ? ' Registres chargés : ' + S.files.filter(f => f.serveur && f.reg).length + '.' : '');
+  } catch (e) { $('srvMsg').textContent = 'Chargement depuis le serveur impossible : ' + ((e && e.message) || e); }
+  finally { FS.chargement = false; }
+  return nouveau;
+}
+
 /* ---- rapprochement et affichage ---- */
 async function run() {
   if (!S.dacs.length) { $('stepCheck').classList.add('hide'); $('stepOut').classList.add('hide'); return; }
-  if (!S.reports.clients && !S.reports.sncf) { $('loadMsg').textContent = 'Ajoute au moins un reporting Excel pour continuer.'; $('stepCheck').classList.add('hide'); $('stepOut').classList.add('hide'); return; }
+  if (FS.index && !FS.chargement) await autoCharger();
+  if (!S.reports.clients && !S.reports.sncf) { $('loadMsg').textContent = FS.index ? 'Reporting introuvable sur le serveur : dépose-le à la main.' : 'Ajoute au moins un reporting Excel, ou autorise l\'accès au serveur pour qu\'il soit chargé tout seul.'; $('stepCheck').classList.add('hide'); $('stepOut').classList.add('hide'); return; }
   $('loadMsg').textContent = '';
   try { S.plan = await C.plan(S.dacs, S.reports, S.corr, { zeros: $('optZeros').checked, ecraser: $('optEcraser').checked, bons: S.bons }); }
   catch (e) { $('loadMsg').textContent = 'Erreur pendant le rapprochement : ' + e.message; $('loadMsg').classList.add('err'); return; }
   S.R = C.planRegistres(S.plan, S.registres, S.corr);
+  // registres chargés automatiquement mais sans DAC de ce client : on les retire
+  const inutiles = S.registres.filter(r => r.auto && !(r.targets || []).length);
+  if (inutiles.length) { S.registres = S.registres.filter(r => !inutiles.includes(r)); S.files = S.files.filter(f => !inutiles.includes(f.reg)); renderFiles(); S.R = C.planRegistres(S.plan, S.registres, S.corr); }
   render();
 }
 const fr = v => (Math.round(v * 1000) / 1000).toLocaleString('fr-FR');
@@ -1613,12 +1681,12 @@ const FS = { root: null, index: null, plan: [] };
 const idb = (mode, fn) => new Promise((res, rej) => { const o = indexedDB.open('lecteur-dac', 1); o.onupgradeneeded = () => o.result.createObjectStore('h'); o.onerror = () => rej(o.error); o.onsuccess = () => { try { const tx = o.result.transaction('h', mode); const r = fn(tx.objectStore('h')); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); } catch (e) { rej(e); } }; });
 const idbGet = k => idb('readonly', s => s.get(k)), idbSet = (k, v) => idb('readwrite', s => s.put(v, k));
 (async () => {
-  if (!('showDirectoryPicker' in window)) { $('btnDossier').disabled = true; $('rangeMsg').textContent = 'Pour ranger automatiquement, ouvre l\'outil avec Chrome ou Edge.'; return; }
-  try { const h = await idbGet('entreprises'); if (h) { FS.root = h; $('btnDossier').textContent = 'Autoriser l\'accès au dossier ' + h.name; } } catch (e) {}
+  if (!('showDirectoryPicker' in window)) { $('btnDossier').disabled = true; $('btnServeur').disabled = true; $('srvMsg').textContent = 'Ouvre l\'outil avec Chrome ou Edge pour charger le reporting et les registres depuis le serveur.'; $('rangeMsg').textContent = 'Pour ranger automatiquement, ouvre l\'outil avec Chrome ou Edge.'; return; }
+  try { const h = await idbGet('entreprises'); if (h) { FS.pick = h; $('btnDossier').textContent = 'Autoriser l\'accès au dossier ' + h.name; $('btnServeur').textContent = 'Autoriser l\'accès au serveur (' + h.name + ')'; } } catch (e) {}
 })();
 const MOTS_SAUTES = /\b(DAC|DACS|BON|BONS|CERTIFICAT|CERTIFICATS|CONTRAT|CONTRATS|RECAPITULATIF|RECAPITULATIFS|APPORTEUR|PDF|SCAN|SCANS|FACTURE|FACTURES|PESEE)\b/;
 async function indexer(root) {
-  const regs = [], clients = [], an = String(new Date().getFullYear());
+  const regs = [], clients = [], sous = [], sousDac = [], an = String(new Date().getFullYear());
   let n = 0;
   async function walk(dir, chemin, client, depth) {
     n++; if (n % 10 === 0) $('rangeMsg').textContent = 'Lecture des dossiers du serveur… ' + n + ' dossiers';
@@ -1626,7 +1694,9 @@ async function indexer(root) {
       if (h.kind === 'file') { if (/^REGISTRE.*\.xlsx$/i.test(name)) regs.push({ name, dir, client, chemin: chemin.concat(name).join('\\') }); continue; }
       if (depth >= 5) continue;
       const nn = C.N(name);
+      if (depth === 1 && !/\bDACS?\b|REGISTRE|^20\d\d$/.test(nn)) sous.push({ name: client.name + '\\' + name, h, groupe: client }); // ajout : clients rangés dans un dossier de groupe
       if (depth === 1 && /\bDACS?\b/.test(nn) && (!client.dacDir || nn === 'DAC')) client.dacDir = name;
+      if (depth === 1 && /\bDACS?\b/.test(nn)) { try { for await (const [n2, h2] of h.entries()) if (h2.kind === 'directory' && !/^20\d\d$/.test(n2.trim())) sousDac.push({ name: n2, client }); } catch (e) {} } // ajout : sous-dossiers clients du dossier DAC (PRODAROM)
       if (MOTS_SAUTES.test(nn)) continue;
       if (/^20\d\d$/.test(nn) && nn < String(+an - 1)) continue;
       await walk(h, chemin.concat(name), client, depth + 1);
@@ -1636,22 +1706,29 @@ async function indexer(root) {
   for (const c of clients) await walk(c.h, [c.name], c, 1);
   const pc = clients.find(c => /PONCTUEL/.test(C.N(c.name)));
   const ponct = pc ? (await sousDossiers(pc.h)).map(d => ({ name: d.name, h: d.h })) : [];
-  return { regs, clients, pc, ponct };
+  return { regs, clients, pc, ponct, sous, sousDac };
 }
-$('btnDossier').addEventListener('click', async () => {
+async function accesServeur() {
   try {
-    let h = FS.root;
+    let h = FS.pick;
     if (h && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') h = null;
     if (!h || FS.changer) h = await window.showDirectoryPicker({ id: 'entreprises', mode: 'readwrite' });
-    FS.changer = false; FS.root = h; try { await idbSet('entreprises', h); } catch (e) {}
-    $('btnDossier').textContent = 'Dossier : ' + h.name; $('btnDossier').disabled = true; $('lnkChanger').classList.remove('hide');
-    $('rangeMsg').textContent = 'Lecture des dossiers du serveur…';
-    FS.index = await indexer(h);
-    $('rangeMsg').textContent = FS.index.clients.length + ' dossiers clients et ' + FS.index.regs.length + ' registres trouvés dans ' + h.name + '.';
-    renderRange();
-  } catch (e) { if (e && e.name === 'AbortError') return; $('rangeMsg').textContent = 'Accès impossible : ' + ((e && e.message) || e); }
-});
-$('lnkChanger').addEventListener('click', e => { e.preventDefault(); FS.changer = true; $('btnDossier').disabled = false; $('btnDossier').textContent = 'Choisir le dossier ENTREPRISES'; });
+    FS.changer = false; FS.pick = h; try { await idbSet('entreprises', h); } catch (e) {}
+    // dossier REPORTING COLLECTE choisi : on y trouve le reporting et le dossier ENTREPRISES
+    const ent = (await sousDossiers(h)).find(d => C.N(d.name) === 'ENTREPRISES');
+    FS.top = ent ? h : null; FS.root = ent ? ent.h : h;
+    for (const id of ['btnDossier', 'btnServeur']) { $(id).textContent = 'Serveur : ' + h.name + ' ✓'; $(id).disabled = true; }
+    $('lnkChanger').classList.remove('hide');
+    $('rangeMsg').textContent = $('srvMsg').textContent = 'Lecture des dossiers du serveur…';
+    FS.index = await indexer(FS.root);
+    $('rangeMsg').textContent = FS.index.clients.length + ' dossiers clients et ' + FS.index.regs.length + ' registres trouvés dans ' + FS.root.name + '.';
+    $('srvMsg').textContent = FS.top ? 'Accès au serveur OK : dépose les DAC, le reporting et les registres seront chargés tout seuls.' : 'Accès au dossier ' + h.name + ' OK pour le rangement. Pour charger aussi le reporting tout seul, choisis plutôt le dossier REPORTING COLLECTE (lien « changer de dossier » en bas).';
+    if (S.dacs.length) await run(); else renderRange();
+  } catch (e) { if (e && e.name === 'AbortError') return; $('rangeMsg').textContent = $('srvMsg').textContent = 'Accès impossible : ' + ((e && e.message) || e); }
+}
+$('btnDossier').addEventListener('click', accesServeur);
+$('btnServeur').addEventListener('click', accesServeur);
+$('lnkChanger').addEventListener('click', e => { e.preventDefault(); FS.changer = true; for (const id of ['btnDossier', 'btnServeur']) { $(id).disabled = false; $(id).textContent = 'Choisir le dossier REPORTING COLLECTE'; } });
 function dossierClient(noms) {
   const idx = FS.index; if (!idx) return null;
   for (const nm of noms) { const v = (S.saved.dossiers || {})[C.N(nm)]; if (v) { const c = idx.clients.find(x => x.name === v); if (c) return c; } }
@@ -1663,11 +1740,28 @@ function dossierClient(noms) {
     hits = idx.clients.filter(c => { const cc = C.N(c.name).replace(/[^A-Z0-9]/g, ''); return cc.length >= 4 && (nc.startsWith(cc) || cc.startsWith(nc)); });
     if (hits.length) return hits.sort((a, b) => b.name.length - a.name.length)[0];
   }
+  return dossierClientGroupe(noms);
+}
+// ajout : client rangé dans un dossier de groupe (PRODAROM\...\EXPRESSIONS PARFUMEES, MARCHE BIO DECHETS EBG\OREDUI)
+function dossierClientGroupe(noms) {
+  const idx = FS.index; if (!idx) return null;
+  const cmp = x => C.N(x).replace(/[^A-Z0-9]/g, '');
+  for (const nm of noms) {
+    const nc = cmp(nm); if (nc.length < 3) continue;
+    const s = (idx.sous || []).find(d => cmp(d.name.split('\\').pop()) === nc);
+    if (s) return s;
+    const r = idx.regs.find(x => x.chemin.split('\\').slice(1, -1).some(p => cmp(p) === nc));
+    if (r) return r.client;
+    const g = (idx.sousDac || []).filter(x => cmp(x.name) === nc);
+    if (g.length === 1) return g[0].client;
+  }
   return null;
 }
 function dossierPonctuel(nom) {
   const idx = FS.index; if (!idx || !idx.pc) return null;
   const n = C.N(nom).replace(/[^A-Z0-9]/g, '');
+  const choisi = (S.saved.dossiers || {})['PONCTUEL ' + C.N(nom)]; // ajout : nom saisi à la création du dossier
+  if (choisi) { const dc = idx.ponct.find(x => x.name === choisi); if (dc) return { name: idx.pc.name + '\\' + dc.name, h: dc.h, parent: idx.pc.h, sub: dc.name, ponctuel: true, nouveau: false }; }
   const d = idx.ponct.find(x => C.N(x.name).replace(/[^A-Z0-9]/g, '') === n) || (n.length >= 4 && idx.ponct.find(x => { const m = C.N(x.name).replace(/[^A-Z0-9]/g, ''); return m.length >= 4 && (m.startsWith(n) || n.startsWith(m)); }));
   const sub = d ? d.name : String(nom).replace(/[\\/:*?"<>|]+/g, ' ').trim();
   return { name: idx.pc.name + '\\' + sub, h: d ? d.h : null, parent: idx.pc.h, sub, ponctuel: true, nouveau: !d };
@@ -1680,9 +1774,14 @@ function regDuServeur(reg) {
 function renderRange() {
   if (!FS.index || !S.plan) { $('rangeList').innerHTML = ''; $('btnRanger').disabled = true; return; }
   const P = S.plan, plan = [];
+  for (const t of ['clients', 'sncf']) {
+    const rep = S.reports[t]; if (!rep || !rep.src) continue;
+    const n = [...P.assign.values()].filter(a => a.type === t && a.write).length; if (!n) continue;
+    plan.push({ kind: 'rep', t, rep, label: t === 'sncf' ? 'Reporting SNCF' : 'Reporting clients', dest: (t === 'sncf' ? FS.root.name + '\\SNCF\\' + '(nouveau fichier du jour)' : FS.top.name + '\\' + rep.src.name), note: n + ' ligne(s) à écrire' });
+  }
   for (const reg of S.registres) {
     const b = S.R && S.R.parReg.get(reg); if (!b || !b.lignes.length) continue;
-    const s = regDuServeur(reg);
+    const s = reg.src ? { dir: reg.src.dir, chemin: (FS.index.regs.find(x => x.name === reg.src.name && x.dir === reg.src.dir) || {}).chemin || reg.src.name, client: (FS.index.regs.find(x => x.name === reg.src.name && x.dir === reg.src.dir) || {}).client } : regDuServeur(reg);
     if (s) plan.push({ kind: 'reg', reg, dir: s.dir, rel: s.chemin.split('\\').slice(0, -1), client: s.client, label: 'Registre ' + reg.client, dest: s.chemin, note: 'remplacé (+' + b.lignes.length + ' ligne' + (b.lignes.length > 1 ? 's' : '') + ')' });
     else if (S.plan.ponctuels && (reg.targets || []).some(t => S.plan.ponctuels.has(t))) { const c = dossierPonctuel(reg.targets.find(t => S.plan.ponctuels.has(t))); plan.push({ kind: 'reg', reg, client: c, sous: '', label: 'Registre ' + reg.client, dest: (c ? c.name : '?') + '\\' + reg.fileName, note: c && c.nouveau ? 'nouveau dossier client ponctuel' : 'nouveau fichier' }); }
     else { const c = dossierClient([...(reg.targets || []), reg.client]); plan.push({ kind: 'reg', reg, client: c, sous: 'REGISTRE DECHETS', nouveauClient: c ? '' : (reg.targets && reg.targets[0]) || reg.client, label: 'Registre ' + reg.client, dest: (c ? c.name : (reg.targets && reg.targets[0]) || reg.client) + '\\REGISTRE DECHETS\\' + reg.fileName, note: c ? 'nouveau fichier' : 'nouveau dossier client' }); }
@@ -1703,7 +1802,25 @@ function renderRange() {
   $('rangeList').innerHTML = plan.length ? '<table class="t"><thead><tr><th>Fichier</th><th>Rangé dans</th><th></th></tr></thead><tbody>' + plan.map((p, i) => '<tr><td>' + esc(p.label) + (p.dac ? '<br><span class="src">' + esc(p.dac.file) + '</span>' : '') + '</td><td>' +
     (p.kind === 'dac' && !p.client ? '<select data-dos="' + i + '">' + opts + '</select> <span class="src">(' + esc(p.target) + ')</span>' : esc(p.dest)) + '</td><td class="src" data-res="' + i + '">' + esc(p.note) + '</td></tr>').join('') + '</tbody></table>' : '<p class="msg">Rien à ranger pour l\'instant.</p>';
   $('btnRanger').disabled = !plan.length || plan.some(p => p.kind === 'dac' && !p.client);
+  // ajout : dossier de client ponctuel absent → on demande avant de le créer
+  const manquants = [...new Map(plan.filter(p => p.client && p.client.ponctuel && !p.client.h).map(p => [p.client.sub, p])).values()];
+  if (manquants.length) $('rangeList').insertAdjacentHTML('afterbegin', manquants.map(p => '<div class="msg" style="border:1px solid #e0a800;background:#fff8e1;padding:8px;border-radius:6px;margin-bottom:8px"><b>Pas de dossier pour « ' + esc(p.client.sub) + ' » dans ' + esc(FS.index.pc.name) + '.</b><br>Nom du dossier à créer : <input data-pnom="' + esc(p.client.sub) + '" value="' + esc(p.client.sub) + '" style="width:260px"> <button class="btn" data-pcreer="' + esc(p.client.sub) + '">Créer le dossier</button><br><span class="src">Tant que le dossier n\'est pas créé, les fichiers de ce client ne sont pas rangés. Les autres le sont normalement.</span></div>').join(''));
 }
+$('rangeList').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-pcreer]'); if (!b) return;
+  const cle = b.dataset.pcreer, inp = [...$('rangeList').querySelectorAll('input[data-pnom]')].find(x => x.dataset.pnom === cle);
+  const nom = String(inp ? inp.value : cle).replace(/[\\/:*?"<>|]+/g, ' ').trim(); if (!nom) return;
+  b.disabled = true; b.textContent = 'Création…';
+  try {
+    const h = await FS.index.pc.h.getDirectoryHandle(nom, { create: true });
+    if (!FS.index.ponct.some(x => x.name === nom)) FS.index.ponct.push({ name: nom, h });
+    for (const t of (S.plan && S.plan.ponctuels ? [...S.plan.ponctuels.keys ? S.plan.ponctuels.keys() : S.plan.ponctuels] : [])) { const c = dossierPonctuel(t); if (c && c.sub === cle) { S.saved.dossiers = S.saved.dossiers || {}; S.saved.dossiers['PONCTUEL ' + C.N(t)] = nom; } }
+    saveCorr();
+    let msg = 'Dossier « ' + nom + ' » créé.';
+    if ($('optCopie').checked && FS.copie) { try { if ((await FS.copie.queryPermission({ mode: 'readwrite' })) === 'granted' || (await FS.copie.requestPermission({ mode: 'readwrite' })) === 'granted') { const r = await racineCopie(FS.copie); let hc = await sousDossierCopie(r, FS.index.pc.name); await hc.getDirectoryHandle(nom, { create: true }); msg += ' Copie créée aussi dans le dossier de contrôle.'; } } catch (er) { msg += ' Copie dans le dossier de contrôle impossible : ' + ((er && er.message) || er); } }
+    renderRange(); $('rangeMsg').textContent = msg;
+  } catch (er) { b.disabled = false; b.textContent = 'Créer le dossier'; $('rangeMsg').textContent = 'Création impossible : ' + ((er && er.message) || er); }
+});
 function sousDac(c) { return c && c.dacDir ? c.dacDir : ''; }
 
 FS.copie = null;
@@ -1768,6 +1885,19 @@ async function cheminDac(base, dac, noms) {
   if (an && parAn.length) {
     cur = dirs.find(d => d.name.trim() === an) || { name: an, h: await cur.h.getDirectoryHandle(an, { create: true }) }; chemin.push(cur.name);
     dirs = await sousDossiers(cur.h);
+    // cas « année \ site \ mois » (ex. ANSYS : 2026 \ ANSYS BIOT \ 12 DÉCEMBRE) : l'année ne contient que des dossiers de sites, aucun mois
+    const estMois = d => { const n = C.N(d.name); return /^0?([1-9]|1[0-2])\b/.test(n) || MOIS_FR.some(x => n.includes(C.N(x))); };
+    if (m && dirs.length && !dirs.some(estMois)) {
+      const motsS = x => C.N(String(x).replace(/\./g, '')).replace(/[\d\-]+\s*$/, '').split(/[^A-Z0-9]+/).filter(w => w.length > 1);
+      let site = null, sc = 0;
+      for (const d of dirs) { const dw = motsS(d.name); for (const nm of noms) { const nw = motsS(nm); if (nw.length && nw.every(w => dw.includes(w)) && nw.length > sc) { site = d; sc = nw.length; } } }
+      if (!site) { const nom = String(noms[0] || dac.client).replace(/[\\/:*?"<>|]+/g, ' ').trim(); site = { name: nom, h: await cur.h.getDirectoryHandle(nom, { create: true }) }; }
+      cur = site; chemin.push(cur.name);
+      const mm2 = C.N(MOIS_FR[m - 1]), sd = await sousDossiers(cur.h);
+      const moisS = sd.find(d => { const n = C.N(d.name); return new RegExp('^0?' + m + '\\b').test(n) || n.includes(mm2); });
+      cur = moisS || { name: m + ' ' + MOIS_FR[m - 1], h: await cur.h.getDirectoryHandle(m + ' ' + MOIS_FR[m - 1], { create: true }) }; chemin.push(cur.name);
+      return { h: cur.h, chemin: chemin.join('\\') };
+    }
     if (m) {
       let parSite = false; // les autres mois sont-ils rangés par site ?
       for (const d of dirs) { if ((await sousDossiers(d.h)).length) { parSite = true; break; } }
@@ -1786,6 +1916,49 @@ async function cheminDac(base, dac, noms) {
   }
   return { h: cur.h, chemin: chemin.join('\\') };
 }
+// ajout : chemins particuliers des DAC (CPAM, TRANSDEV, OREDUI, PRODAROM, FRANCE TELEVISIONS…). null = règle habituelle
+async function cheminDacParticulier(c, dac, noms) {
+  if (!c || !c.h || c.ponctuel) return null;
+  const an = (dac.date || '').slice(0, 4), m = +(dac.date || '').slice(5, 7);
+  const motsP = x => C.N(String(x || '').replace(/\./g, '')).split(/[^A-Z0-9]+/).filter(w => w.length > 1 && !/^\d+$/.test(w));
+  const estAn = d => /^20\d\d$/.test(d.name.trim());
+  const estDac = d => /\bDACS?\b/.test(C.N(d.name));
+  const estMois = d => { const n = C.N(d.name); return /^0?([1-9]|1[0-2])\b/.test(n) || MOIS_FR.some(x => n.includes(C.N(x))); };
+  const leMois = dirs => { const mm = C.N(MOIS_FR[m - 1]); return dirs.find(d => { const n = C.N(d.name); return new RegExp('^0?' + m + '\\b').test(n) || n.includes(mm); }); };
+  // site : dossier dont tous les mots se trouvent dans le nom du client ou l'adresse du DAC
+  const leSite = (dirs, avecAdr) => { const w = new Set([...noms, avecAdr ? dac.adresse : ''].flatMap(motsP)); let best = null, sc = 0; for (const d of dirs) { const dw = motsP(d.name); if (dw.length && dw.every(x => w.has(x)) && dw.length > sc) { best = d; sc = dw.length; } } return best; };
+  const versMois = async (cur, chemin) => { const sd = await sousDossiers(cur.h); if (!m || !sd.some(estMois)) return { h: cur.h, chemin: chemin.join('\\') }; const d = leMois(sd) || { name: m + ' ' + MOIS_FR[m - 1], h: await cur.h.getDirectoryHandle(m + ' ' + MOIS_FR[m - 1], { create: true }) }; chemin.push(d.name); return { h: d.h, chemin: chemin.join('\\') }; };
+  const racine = await sousDossiers(c.h);
+  const dacD = racine.find(x => C.N(x.name) === 'DAC') || racine.find(estDac);
+  if (dacD) {
+    const sd = await sousDossiers(dacD.h);
+    // PRODAROM : « - Bons Collectes & DAC » \ <client>
+    const cmpN = x => C.N(x).replace(/[^A-Z0-9]/g, '');
+    const groupe = !noms.some(nm => cmpN(nm).startsWith(cmpN(c.name.split('\\').pop())));
+    if (!sd.some(estAn) && !groupe) return null;
+    if (!sd.some(estAn)) { const s = leSite(sd.filter(d => !estMois(d)), false); if (s) { const r = await cheminDac(s, dac, noms); return { h: r.h, chemin: dacD.name + '\\' + r.chemin }; } return null; }
+    // FRANCE TELEVISIONS : année \ mois \ <site> (site lu dans le nom ou l'adresse)
+    const a = an && sd.find(d => d.name.trim() === an); if (!a || !m) return null;
+    const md = leMois(await sousDossiers(a.h)); if (!md) return null;
+    const sites = await sousDossiers(md.h); if (!sites.length) return null;
+    const motsH = x => C.N(String(x).replace(/\./g, '')).replace(/[\d\-]+\s*$/, '').split(/[^A-Z0-9]+/).filter(w => w.length > 1);
+    if (sites.some(d => noms.some(nm => { const nw = motsH(nm); return nw.length && nw.every(w => motsH(d.name).includes(w)); }))) return null; // la règle habituelle trouve déjà le site
+    const s = leSite(sites, true); if (!s) return null;
+    return { h: s.h, chemin: [dacD.name, a.name, md.name, s.name].join('\\') };
+  }
+  // pas de dossier DAC chez le client : on part de l'année
+  const a = an && racine.find(d => d.name.trim() === an); if (!a) return null;
+  const ad = await sousDossiers(a.h);
+  const dacA = ad.find(estDac);
+  if (dacA) { // CPAM : 2026 \ DAC \ <ville> (\ mois si ces dossiers existent)
+    const s = leSite(await sousDossiers(dacA.h), true);
+    return s ? versMois(s, [a.name, dacA.name, s.name]) : { h: dacA.h, chemin: [a.name, dacA.name].join('\\') };
+  }
+  if (m && ad.some(estMois)) { const r = await versMois(a, [a.name]); return r; } // OREDUI : 2026 \ mois
+  const s = leSite(ad, true); // TRANSDEV : 2026 \ <site> \ DAC \ mois
+  if (s) { const sd = await sousDossiers(s.h); const dd = sd.find(estDac); if (dd) { const r = await versMois(dd, [a.name, s.name, dd.name]); if (r.chemin.split('\\').length === 3 && m) { const nm = m + ' ' + MOIS_FR[m - 1]; const h = await dd.h.getDirectoryHandle(nm, { create: true }); return { h, chemin: r.chemin + '\\' + nm }; } return r; } }
+  return null;
+}
 async function ecrire(dir, name, data) { const fh = await dir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close(); }
 async function existe(dir, name) { try { await dir.getFileHandle(name); return true; } catch (e) { return false; } }
 $('btnRanger').addEventListener('click', async () => {
@@ -1800,13 +1973,33 @@ $('btnRanger').addEventListener('click', async () => {
   for (let i = 0; i < FS.plan.length; i++) {
     const p = FS.plan[i], cell = $('rangeList').querySelector('[data-res="' + i + '"]');
     cell.textContent = '…';
+    if (p.client && p.client.ponctuel && !p.client.h) { cell.textContent = 'en attente : crée d\'abord le dossier du client (en haut de la liste)'; continue; } // ajout
     try {
+      if (p.kind === 'rep') {
+        const rep = p.rep, src = rep.src;
+        if (await verrou(src.dir, src.name)) { cell.textContent = '✗ ' + src.name + ' est ouvert dans Excel : ferme-le (ou demande à la personne qui l\'a ouvert) et recommence'; cell.classList.add('err'); ko++; continue; }
+        let cur = null; try { cur = await (await src.dir.getFileHandle(src.name)).getFile(); } catch (e) {}
+        if (cur && cur.lastModified > src.mtime + 2000) { cell.textContent = '✗ reporting modifié sur le serveur depuis son chargement : fais F5 et recommence'; cell.classList.add('err'); ko++; continue; }
+        const now = new Date(), today = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
+        const sub = { assign: new Map([...S.plan.assign].filter(([, a]) => a.type === p.t)) };
+        const out = (await C.buildOutputs({ [p.t]: rep }, sub, today, p.t === 'clients' && $('optRegOui').checked && S.R ? S.R.reportingRows : null))[0];
+        if (!out) { cell.textContent = 'rien à écrire'; continue; }
+        const nom = p.t === 'sncf' ? out.name : src.name;
+        if (p.t === 'sncf' && await verrou(src.dir, nom)) { cell.textContent = '✗ ' + nom + ' est ouvert dans Excel : ferme-le et recommence'; cell.classList.add('err'); ko++; continue; }
+        await ecrire(src.dir, nom, out.data); cell.textContent = '✓ enregistré : ' + nom + ' (' + out.lignes + ' ligne(s))'; ok++;
+        if (p.t === 'clients') { // copie de contrôle : à la racine du dossier de contrôle (- ENTREPRISES)
+          if (copie) { try { const racine = FS.copieRacine || FS.copie; if (await verrou(racine, nom)) { kc++; cell.textContent += ' — copie impossible : ' + nom + ' ouvert dans Excel au pôle de contrôle'; } else { await ecrire(racine, nom, out.data); cell.textContent += ' + copie'; } } catch (e) { kc++; cell.textContent += ' — copie impossible : ' + ((e && e.message) || e); } }
+          src.mtime = Date.now();
+        }
+        continue;
+      }
       if (p.kind === 'dac') {
-        const d = await cheminDac(await dossierDac(p.client), p.dac, [p.target, p.dac.client].filter(Boolean));
+        const d = (await cheminDacParticulier(p.client, p.dac, [p.target, p.dac.client].filter(Boolean))) || await cheminDac(await dossierDac(p.client), p.dac, [p.target, p.dac.client].filter(Boolean));
         if (await existe(d.h, p.dac.file)) { cell.textContent = 'déjà rangé dans ' + [p.client.name, d.chemin].filter(Boolean).join('\\'); ok++; await faireCopie(cell, [p.client.name].concat(d.chemin.split('\\')), p.dac.file, p.dac.src); continue; }
         await ecrire(d.h, p.dac.file, p.dac.src); cell.textContent = '✓ rangé dans ' + [p.client.name, d.chemin].filter(Boolean).join('\\'); ok++;
         await faireCopie(cell, [p.client.name].concat(d.chemin.split('\\')), p.dac.file, p.dac.src);
       } else {
+        if (p.dir && await verrou(p.dir, p.reg.fileName)) { cell.textContent = '✗ registre ouvert dans Excel : ferme-le et recommence'; cell.classList.add('err'); ko++; continue; }
         const bk = S.R.parReg.get(p.reg); const out = await C.buildRegistre(JSZip, p.reg, bk.lignes);
         let dir = p.dir;
         if (dir && p.reg.mtime) { // sécurité : ne pas écraser un registre modifié sur le serveur après le dépôt
