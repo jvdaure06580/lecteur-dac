@@ -142,7 +142,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 09/12/2026 11:10</p>
+  <p class="msg" id="version">Version du 09/12/2026 12:45</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -1500,7 +1500,8 @@ async function run() {
   catch (e) { $('loadMsg').textContent = 'Erreur pendant le rapprochement : ' + e.message; $('loadMsg').classList.add('err'); return; }
   S.R = C.planRegistres(S.plan, S.registres, S.corr);
   // registres chargés automatiquement mais sans DAC de ce client : on les retire
-  const inutiles = S.registres.filter(r => r.auto && !(r.targets || []).length);
+  const aChoisir = r => S.R && S.R.issues.some(i => i.kind === 'registre' && i.reg === r && (i.options || []).some(o => String(o.value).includes('||')) && S.plan.lignes.filter((l, k, t) => l.target && C.N(l.target).startsWith(C.N(r.client || '#')) && t.findIndex(x => x.target === l.target) === k).length >= 2); // ajout : registre multi-sites (TRANSDEV) → on garde et on demande
+  const inutiles = S.registres.filter(r => r.auto && !(r.targets || []).length && !aChoisir(r));
   if (inutiles.length) { S.registres = S.registres.filter(r => !inutiles.includes(r)); S.files = S.files.filter(f => !inutiles.includes(f.reg)); renderFiles(); S.R = C.planRegistres(S.plan, S.registres, S.corr); }
   render();
 }
