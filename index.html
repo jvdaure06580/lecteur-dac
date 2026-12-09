@@ -142,7 +142,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 09/12/2026 10:50</p>
+  <p class="msg" id="version">Version du 09/12/2026 11:10</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -1941,9 +1941,25 @@ async function cheminDacParticulier(c, dac, noms) {
     if (!sd.some(estAn) && !groupe) return null;
     if (!sd.some(estAn)) { const s = leSite(sd.filter(d => !estMois(d)), false); if (s) { const r = await cheminDac(s, dac, noms); return { h: r.h, chemin: dacD.name + '\\' + r.chemin }; } return null; }
     // FRANCE TELEVISIONS : année \ mois \ <site> (site lu dans le nom ou l'adresse)
-    const a = an && sd.find(d => d.name.trim() === an); if (!a || !m) return null;
-    const md = leMois(await sousDossiers(a.h)); if (!md) return null;
-    const sites = await sousDossiers(md.h); if (!sites.length) return null;
+    let a = an && sd.find(d => d.name.trim() === an);
+    if (!a && an && C.N(c.name) === 'SNCF') a = { name: an, h: await dacD.h.getDirectoryHandle(an, { create: true }) };
+    if (!a || !m) return null;
+    let md = leMois(await sousDossiers(a.h));
+    if (!md && C.N(c.name) === 'SNCF') { const nm = m + ' ' + MOIS_FR[m - 1]; md = { name: nm, h: await a.h.getDirectoryHandle(nm, { create: true }) }; }
+    if (!md) return null;
+    const sites = await sousDossiers(md.h);
+    // ajout SNCF : année \ mois \ jour (09 12 2026) \ <site>
+    const estJour = d => /^\d{1,2}[\s._-]+\d{1,2}[\s._-]+20\d\d$/.test(d.name.trim());
+    if (sites.some(estJour) || C.N(c.name) === 'SNCF') {
+      const j = +(dac.date || '').slice(8, 10); if (!j) return null;
+      const jn = String(j).padStart(2, '0') + ' ' + String(m).padStart(2, '0') + ' ' + an;
+      const jd = sites.find(d => { const x = /^(\d{1,2})[\s._-]+(\d{1,2})[\s._-]+(20\d\d)$/.exec(d.name.trim()); return x && +x[1] === j && +x[2] === m && x[3] === an; }) || { name: jn, h: await md.h.getDirectoryHandle(jn, { create: true }) };
+      const ss = await sousDossiers(jd.h), cmpS = x => C.N(x).replace(/[^A-Z0-9]/g, '');
+      const nomSite = String(noms[0] || dac.client).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+      const st = ss.find(d => noms.some(nm => cmpS(nm) === cmpS(d.name))) || leSite(ss, false) || { name: nomSite, h: await jd.h.getDirectoryHandle(nomSite, { create: true }) };
+      return { h: st.h, chemin: [dacD.name, a.name, md.name, jd.name, st.name].join('\\') };
+    }
+    if (!sites.length) return null;
     const motsH = x => C.N(String(x).replace(/\./g, '')).replace(/[\d\-]+\s*$/, '').split(/[^A-Z0-9]+/).filter(w => w.length > 1);
     if (sites.some(d => noms.some(nm => { const nw = motsH(nm); return nw.length && nw.every(w => motsH(d.name).includes(w)); }))) return null; // la règle habituelle trouve déjà le site
     const s = leSite(sites, true); if (!s) return null;
