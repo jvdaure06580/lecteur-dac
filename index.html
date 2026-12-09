@@ -142,7 +142,7 @@ select.pap{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--li
     <div id="rangeList"></div>
   </section>
 
-  <p class="msg" id="version">Version du 09/12/2026 10:30</p>
+  <p class="msg" id="version">Version du 09/12/2026 10:40</p>
   <section class="step">
     <details id="corrBox">
       <summary>Correspondances enregistrées</summary>
@@ -1459,7 +1459,8 @@ async function autoCharger() {
       const fichiers = []; for await (const [n, x] of FS.top.entries()) if (x.kind === 'file') fichiers.push({ name: n, h: x, dir: FS.top });
       for (const an of ans) { const f = fichiers.find(x => C.N(x.name.replace(/\.xlsx$/i, '')) === 'REPORTING CLIENTS ' + an && !(FS.refuses && FS.refuses.has(x.name))); if (f) { $('srvMsg').textContent = 'Chargement de ' + f.name + '…'; await chargerServeur(f); nouveau = true; break; } }
     }
-    if (!S.reports.sncf) {
+    const aSncf = S.dacs.some(d => /^SNCF\b/.test(C.N(d.client || '')) || !!(S.corr && S.corr.sncfSites && S.corr.sncfSites[C.N(d.client || '')])); // ajout : reporting SNCF seulement s'il y a des DAC SNCF
+    if (!S.reports.sncf && aSncf) {
       const sn = FS.index.clients.find(c => C.N(c.name) === 'SNCF');
       if (sn) { let best = null; for await (const [n, x] of sn.h.entries()) if (x.kind === 'file' && /^\d{8}-reporting.*\.xlsx$/i.test(n) && !n.startsWith('~$') && !(FS.refuses && FS.refuses.has(n)) && (!best || n.slice(0, 8) > best.name.slice(0, 8))) best = { name: n, h: x, dir: sn.h };
         if (best) { $('srvMsg').textContent = 'Chargement de ' + best.name + '…'; await chargerServeur(best); nouveau = true; } }
@@ -1481,6 +1482,8 @@ async function autoCharger() {
         }
       }
     }
+    const aClients = S.dacs.some(d => !(/^SNCF\b/.test(C.N(d.client || '')) || (S.corr && S.corr.sncfSites && S.corr.sncfSites[C.N(d.client || '')])));
+    if (aClients && !S.reports.clients) { $('srvMsg').textContent = '⚠ Reporting clients non chargé : ' + (FS.top ? 'REPORTING CLIENTS ' + (ans[0] || '') + '.xlsx introuvable dans ' + FS.top.name + '.' : 'le dossier choisi est ' + FS.root.name + '. Clique sur « changer de dossier » (étape 4) et choisis le dossier REPORTING COLLECTE.'); return nouveau; } // ajout
     $('srvMsg').textContent = 'Accès au serveur OK.' + (S.reports.clients && S.reports.clients.src ? ' Reporting chargé : ' + S.reports.clients.src.name + '.' : '') + (S.files.some(f => f.serveur && f.reg) ? ' Registres chargés : ' + S.files.filter(f => f.serveur && f.reg).length + '.' : '');
   } catch (e) { $('srvMsg').textContent = 'Chargement depuis le serveur impossible : ' + ((e && e.message) || e); }
   finally { FS.chargement = false; }
